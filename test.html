@@ -34,6 +34,13 @@
     .status { background: rgba(0, 0, 0, 0.3); border-radius: 8px; padding: 15px; margin-top: 15px; }
     .status p { color: rgba(255, 255, 255, 0.9); margin: 5px 0; font-size: 14px; }
     .status span { color: #4fc3f7; font-weight: bold; }
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+    .settings-grid .control-group { margin-bottom: 0; }
+    .settings-grid input[type="number"], .settings-grid input[type="text"] { width: 100%; padding: 6px 8px; border-radius: 6px; border: none; background: rgba(255, 255, 255, 0.9); }
+    .settings-grid .full { grid-column: 1 / -1; }
+    .checkbox-label { display: flex !important; align-items: center; gap: 6px; }
+    .hint { color: rgba(255, 255, 255, 0.5); font-size: 12px; margin-top: 4px; }
+    .yaml { background: rgba(0, 0, 0, 0.3); color: #c5e1a5; border-radius: 8px; padding: 12px; font-size: 12px; margin: 15px 0 0; white-space: pre; overflow-x: auto; }
 
     /* Thermostat styles */
     ha-card, .thermostat-container {
@@ -129,6 +136,7 @@
     .dial__ticks path.active.fan_only { fill: #D7DBDD; }
     .dial__ticks path.active.dry { fill: #efbd07; }
     .dial__ticks path.large { fill: white !important; }
+    .dial__ticks path.large.ambient { opacity: 0.5; }
     .dial text, .dial text tspan { fill: var(--thermostat-text-color); text-anchor: middle; font-family: Helvetica, sans-serif; alignment-baseline: central; dominant-baseline: central; }
     .dial__lbl--target { font-size: 120px; font-weight: bold; visibility: hidden; }
     .dial__lbl--low, .dial__lbl--high { font-size: 90px; font-weight: bold; visibility: hidden; }
@@ -141,6 +149,7 @@
     .dial__lbl--super--ambient, .dial__lbl--super--target { font-size: 40px; font-weight: bold; }
     .dial__lbl--super--high, .dial__lbl--super--low { font-size: 30px; font-weight: bold; }
     .dial__lbl--ring { font-size: 22px; font-weight: bold; }
+    .dial text.dial__lbl--ring-ambient { opacity: 0.5; }
     .dial__lbl--title { font-size: 24px; }
   </style>
 </head>
@@ -171,6 +180,25 @@
       <p>High Setpoint: <span id="status-high">--</span>°</p>
       <p>Mode: <span id="status-mode">heat</span></p>
     </div>
+  </div>
+  <div class="controls">
+    <h3>Card Settings</h3>
+    <div class="settings-grid">
+      <div class="control-group full"><label>title</label><input type="text" id="set-title"></div>
+      <div class="control-group"><label>min_value</label><input type="number" id="set-min_value" step="0.5"></div>
+      <div class="control-group"><label>max_value</label><input type="number" id="set-max_value" step="0.5"></div>
+      <div class="control-group"><label>num_ticks</label><input type="number" id="set-num_ticks" min="2" step="1"></div>
+      <div class="control-group"><label>tick_degrees</label><input type="number" id="set-tick_degrees" min="30" max="360" step="5"></div>
+      <div class="control-group full">
+        <label class="checkbox-label"><input type="checkbox" id="set-auto_ticks"> Lock num_ticks to one tick per 0.5° (= (max − min) × 2 + 1)</label>
+      </div>
+      <div class="control-group"><label>step</label><input type="number" id="set-step" min="0.1" step="0.1"></div>
+      <div class="control-group"><label>idle_zone</label><input type="number" id="set-idle_zone" min="0" step="0.5"></div>
+      <div class="control-group"><label>pending (seconds)</label><input type="number" id="set-pending" min="1" step="1"></div>
+      <div class="control-group"><label>diameter</label><input type="number" id="set-diameter" min="100" step="10"></div>
+    </div>
+    <p class="hint">Changing a setting rebuilds the card, the same as editing its YAML in Home Assistant.</p>
+    <pre class="yaml" id="yaml-out"></pre>
   </div>
   <p style="color: rgba(255,255,255,0.5); margin-top: 20px; font-size: 12px;">Drag along the outer edge of the dial to set temperature</p>
 
@@ -439,10 +467,25 @@
         if (id == 'title') { lblTarget[0].textContent = value; lblTarget[1].textContent = ''; }
       }
 
+      // Setpoints currently drawn on the ring (none when off)
+      _visibleSetpoints() {
+        if (this.hvac_state == 'off') return [];
+        const dualActive = this.dual && this.hvac_state == 'heat_cool';
+        return (dualActive ? [this._low, this._high] : [this._target]).filter(s => s != null);
+      }
+
+      // True when a ring value is the current temperature and not also a setpoint.
+      // If they coincide, the marker counts as the setpoint and stays fully opaque.
+      _isAmbientOnly(value) {
+        if (value == null || this.ambient == null || Number(value) != Number(this.ambient)) return false;
+        return !this._visibleSetpoints().some(s => Number(s) == Number(value));
+      }
+
       _updateTemperatureSlot(value, offset, slot) {
         const config = this._config;
         const lblSlot1 = this._root.querySelector(`#${slot}`);
         lblSlot1.textContent = value != null ? SvgUtil.superscript(value) : '';
+        lblSlot1.classList.toggle('dial__lbl--ring-ambient', this._isAmbientOnly(value));
         const peggedValue = SvgUtil.restrictToRange(value, this.min_value, this.max_value);
         const position = [config.radius, config.ticks_outer_radius - (config.ticks_outer_radius - config.ticks_inner_radius) / 2];
         let degs = config.tick_degrees * (peggedValue - this.min_value) / (this.max_value - this.min_value) - config.offset_degrees + offset;
@@ -460,10 +503,16 @@
         const tickPoints = [[config.radius - 1, config.ticks_outer_radius], [config.radius + 1, config.ticks_outer_radius], [config.radius + 1, config.ticks_inner_radius], [config.radius - 1, config.ticks_inner_radius]];
         const tickPointsSmall = [[config.radius - 1, config.ticks_outer_radius], [config.radius + 1, config.ticks_outer_radius], [config.radius + 1, smallTickInner], [config.radius - 1, smallTickInner]];
         const tickPointsLarge = [[config.radius - 1.5, config.ticks_outer_radius], [config.radius + 1.5, config.ticks_outer_radius], [config.radius + 1.5, config.ticks_inner_radius + 20], [config.radius - 1.5, config.ticks_inner_radius + 20]];
+        // Current-temperature tick gets faded unless a setpoint shares its tick
+        const toIndex = (t) => SvgUtil.restrictToRange(Math.round((t - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
+        const ambientIndex = this.ambient != null ? toIndex(this.ambient) : null;
+        const fadeAmbientTick = ambientIndex != null && !this._visibleSetpoints().map(toIndex).includes(ambientIndex);
+
         this._ticks.forEach((tick, index) => {
           let isLarge = large_ticks.includes(index);
           let isActive = (from !== null && from !== undefined && index >= from && index <= to) ? 'active ' + hvac_state : '';
           if (isLarge) isActive += ' large';
+          if (isLarge && fadeAmbientTick && index === ambientIndex) isActive += ' ambient';
           const theta = config.tick_degrees / (config.num_ticks - 1);
           
           // Determine if this is a half-degree tick (odd index = half degree)
@@ -517,8 +566,47 @@
       }
 
       _openDialog() {
-        this._modes_dialog.className = "dialog modes";
-      }
+          this._modes_dialog.className = "dialog modes";
+          this._positionDialog();
+          // HA can resize the card at any time (layout changes, window resize): keep the overlay on the dial
+          if (!this._dialogResizeObserver && window.ResizeObserver) {
+            this._dialogResizeObserver = new ResizeObserver(() => {
+              if (!this._modes_dialog.classList.contains('hide')) this._positionDialog();
+            });
+            this._dialogResizeObserver.observe(this._root);
+          }
+        }
+
+        // Size and centre the overlay on the dial circle as actually rendered, measured
+        // from the live SVG, rather than assuming the dial's CSS size.
+        _positionDialog() {
+          const dialog = this._modes_dialog;
+          const parent = dialog.offsetParent; // containing block of the absolutely positioned overlay
+          if (!parent) return;
+          const svg = this._root.getBoundingClientRect();
+          const vb = this._root.viewBox.baseVal;
+          if (!svg.width || !svg.height || !vb || !vb.width || !vb.height) return;
+          // the viewBox is fitted into the SVG box with the default preserveAspectRatio (xMidYMid meet)
+          const scale = Math.min(svg.width / vb.width, svg.height / vb.height);
+          const radius = this._config.radius;
+          const cx = svg.left + (svg.width - vb.width * scale) / 2 + (radius - vb.x) * scale;
+          const cy = svg.top + (svg.height - vb.height * scale) / 2 + (radius - vb.y) * scale;
+          const p = parent.getBoundingClientRect();
+          // getBoundingClientRect is after CSS transforms; convert back to the parent's own pixels
+          const sx = parent.offsetWidth ? p.width / parent.offsetWidth : 1;
+          const sy = parent.offsetHeight ? p.height / parent.offsetHeight : 1;
+          Object.assign(dialog.style, {
+            position: 'absolute',
+            left: ((cx - p.left) / sx - parent.clientLeft) + 'px',
+            top: ((cy - p.top) / sy - parent.clientTop) + 'px',
+            width: (2 * radius * scale / sx) + 'px',
+            height: (2 * radius * scale / sy) + 'px',
+            minWidth: '0',
+            maxWidth: 'none',
+            margin: '0',
+            transform: 'translate(-50%, -50%)',
+          });
+        }
 
       _hideDialog() {
         this._modes_dialog.className = "dialog modes hide";
@@ -796,30 +884,65 @@
     }
 
     // ============ TEST HARNESS ============
-    const config = {
+    // User-facing card settings (what you'd put in the Lovelace YAML).
+    const settings = {
       title: 'Living Room',
-      diameter: 400,
-      radius: 200,
-      pending: 3,
-      idle_zone: 2,
+      min_value: 15,
+      max_value: 30,
+      num_ticks: 31,
+      tick_degrees: 270,
+      auto_ticks: true,
       step: 0.5,
-      num_ticks: 51,
-      tick_degrees: 180,
-      ticks_outer_radius: 400 / 30,
-      ticks_inner_radius: 400 / 8,
-      offset_degrees: 180 - (360 - 180) / 2,
-      control: () => { updateStatus(); console.log('Temperature saved:', thermostat.temperature); },
-      propWin: () => {},
-      entity: 'climate.test'
+      idle_zone: 2,
+      pending: 3,
+      diameter: 400,
     };
 
-    const thermostat = new ThermostatUI(config);
-    document.getElementById('thermostat-mount').appendChild(thermostat.container);
+    // Mirrors ThermostatCard.setConfig in dist/main.js: derive internal values.
+    function buildConfig() {
+      const c = {
+        title: settings.title,
+        entity: 'climate.test',
+        diameter: settings.diameter,
+        pending: settings.pending,
+        idle_zone: settings.idle_zone,
+        step: settings.step,
+        num_ticks: settings.num_ticks,
+        tick_degrees: settings.tick_degrees,
+      };
+      c.radius = c.diameter / 2;
+      c.ticks_outer_radius = c.diameter / 30;
+      c.ticks_inner_radius = c.diameter / 8;
+      c.offset_degrees = 180 - (360 - c.tick_degrees) / 2;
+      c.control = () => {
+        // keep dragged setpoints so they survive a rebuild
+        const t = thermostat.temperature;
+        if (thermostat.dual) {
+          currentState.target_temperature_low = t.low;
+          currentState.target_temperature_high = t.high;
+        } else {
+          currentState.target_temperature = t.target;
+        }
+        updateStatus();
+        console.log('Temperature saved:', t);
+      };
+      c.propWin = () => {};
+      return c;
+    }
+
+    let thermostat;
+    function rebuildThermostat() {
+      const mount = document.getElementById('thermostat-mount');
+      mount.innerHTML = '';
+      thermostat = new ThermostatUI(buildConfig());
+      window.thermostat = thermostat;
+      mount.appendChild(thermostat.container);
+    }
 
     let currentState = {
       ambient_temperature: 21, target_temperature: 22,
       target_temperature_low: null, target_temperature_high: null,
-      hvac_state: 'heat', min_value: 10, max_value: 35,
+      hvac_state: 'heat', min_value: settings.min_value, max_value: settings.max_value,
       hvac_modes: ['off', 'heat', 'cool', 'heat_cool', 'auto', 'fan_only', 'dry'],
       entity: { entity_id: 'climate.test' }
     };
@@ -864,6 +987,47 @@
       document.getElementById('status-mode').textContent = currentState.hvac_state;
     }
 
+    // ---- Card settings panel ----
+    const NUMERIC = ['min_value', 'max_value', 'num_ticks', 'tick_degrees', 'step', 'idle_zone', 'pending', 'diameter'];
+    const el = (k) => document.getElementById('set-' + k);
+
+    function syncSettingsInputs() {
+      el('title').value = settings.title;
+      NUMERIC.forEach(k => el(k).value = settings[k]);
+      el('auto_ticks').checked = settings.auto_ticks;
+      el('num_ticks').disabled = settings.auto_ticks;
+      // ambient slider follows the dial's range
+      const amb = document.getElementById('ambient-temp');
+      amb.min = settings.min_value; amb.max = settings.max_value;
+      document.getElementById('yaml-out').textContent = [
+        'type: custom:thermostat-card',
+        'entity: climate.your_thermostat',
+        `title: ${settings.title}`,
+        ...NUMERIC.map(k => `${k}: ${settings[k]}`),
+      ].join('\n');
+    }
+
+    function applySettings() {
+      settings.title = el('title').value;
+      NUMERIC.forEach(k => {
+        const v = parseFloat(el(k).value);
+        if (!isNaN(v)) settings[k] = v;
+      });
+      settings.auto_ticks = el('auto_ticks').checked;
+      if (settings.max_value <= settings.min_value) settings.max_value = settings.min_value + 1;
+      if (settings.auto_ticks) settings.num_ticks = Math.round((settings.max_value - settings.min_value) * 2) + 1;
+      settings.num_ticks = Math.max(2, Math.round(settings.num_ticks));
+      currentState.min_value = settings.min_value;
+      currentState.max_value = settings.max_value;
+      syncSettingsInputs();
+      rebuildThermostat();
+      updateThermostat();
+    }
+
+    document.querySelectorAll('[id^="set-"]').forEach(input => input.addEventListener('change', applySettings));
+
+    syncSettingsInputs();
+    rebuildThermostat();
     updateThermostat();
 
     document.getElementById('hvac-mode').addEventListener('change', (e) => applyMode(e.target.value));
@@ -873,7 +1037,6 @@
       updateThermostat();
     });
 
-    window.thermostat = thermostat;
   </script>
 </body>
 </html>

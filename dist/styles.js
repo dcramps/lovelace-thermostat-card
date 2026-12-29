@@ -237,6 +237,10 @@ export function cssData(user) {
   .dial__ticks path.large {
     fill: white;
   }
+  /* current temperature: faded so it reads differently from the setpoint */
+  .dial__ticks path.large.ambient {
+    opacity: 0.5;
+  }
   .dial text, .dial text tspan {
     fill: var(--thermostat-text-color);
     text-anchor: middle;
@@ -282,6 +286,9 @@ export function cssData(user) {
   .dial__lbl--ring {
     font-size: 22px;
     font-weight: bold;
+  }
+  .dial text.dial__lbl--ring-ambient {
+    opacity: 0.5;
   }
   .dial__lbl--title {
     font-size: 24px;
