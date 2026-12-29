@@ -258,7 +258,7 @@ export function cssData(user) {
     visibility: hidden;
   }
   .dial__lbl--low, .dial__lbl--high {
-    font-size: 90px;
+    font-size: 66px;
     font-weight: bold;
     visibility: hidden;
   }

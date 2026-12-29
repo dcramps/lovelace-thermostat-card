@@ -66,7 +66,7 @@ export default class ThermostatUI {
     root.appendChild(this._buildText(config.radius, 'ambient', 0));
     root.appendChild(this._buildText(config.radius, 'target', 0));
     root.appendChild(this._buildText(config.radius, 'low', -config.radius / 2.5));
-    root.appendChild(this._buildText(config.radius, 'high', config.radius / 3));
+    root.appendChild(this._buildText(config.radius, 'high', config.radius / 2.5));
 
 
     this.c_body.appendChild(root);
@@ -96,7 +96,8 @@ export default class ThermostatUI {
       ambient: options.ambient_temperature,
     }
 
-    this._updateClass('has_dual', this.dual);
+    this._updateClass('has_dual', this._dualActive());
+    if (this._in_control) this._refreshControlText();
     let tick_label, from, to;
     const tick_indexes = [];
     const ambient_bounds = this._ambientTickBounds();
@@ -148,6 +149,7 @@ export default class ThermostatUI {
       tick_label = [this._target, this.ambient].sort((a, b) => a - b);
       this._updateTemperatureSlot(tick_label[0], -8, `temperature_slot_1`);
       this._updateTemperatureSlot(tick_label[1], 8, `temperature_slot_2`);
+      this._updateTemperatureSlot(null, 0, `temperature_slot_3`);
 
       switch (this.hvac_state) {
         case 'dry':
@@ -217,9 +219,7 @@ export default class ThermostatUI {
     this._updateClass('in_control', this.in_control);
     if (this._timeoutHandler) clearTimeout(this._timeoutHandler);
     this._updateEdit(true);
-    this._updateText('target', this.temperature.target);
-    this._updateText('low', this.temperature.low);
-    this._updateText('high', this.temperature.high);
+    this._refreshControlText();
     this._timeoutHandler = setTimeout(() => {
       this._updateText('ambient', this.ambient);
       this._updateEdit(false);
@@ -229,22 +229,32 @@ export default class ThermostatUI {
     }, config.pending * 1000);
   }
 
+  _refreshControlText() {
+    const dual = this._dualActive();
+    this._updateText('target', this.temperature.target);
+    this._updateText('low', dual ? this.temperature.low : null);
+    this._updateText('high', dual ? this.temperature.high : null);
+  }
+
   _updateClass(class_name, flag) {
     SvgUtil.setClass(this._root, class_name, flag);
   }
 
   _updateText(id, value) {
     const lblTarget = this._root.querySelector(`#${id}`).querySelectorAll('tspan');
-    if (value) {
+    if (value != null && value !== '') {
       if (value % 1 != 0) {
         lblTarget[0].textContent = Number(value).toFixed(1);
       } else {
         lblTarget[0].textContent = Math.floor(value);
       }
       lblTarget[1].textContent = '';
+    } else if (id != 'title') {
+      lblTarget[0].textContent = '';
+      lblTarget[1].textContent = '';
     }
 
-    if (this.in_control && id == 'target' && this.dual) {
+    if (this.in_control && id == 'target' && this._dualActive()) {
       lblTarget[0].textContent = '·';
     }
 
@@ -260,10 +270,13 @@ export default class ThermostatUI {
     return { above: Math.ceil(pos - 1e-6), below: Math.floor(pos + 1e-6) };
   }
 
+  _dualActive() {
+    return this.dual && this.hvac_state == 'heat_cool';
+  }
+
   _visibleSetpoints() {
     if (this.hvac_state == 'off') return [];
-    const dualActive = this.dual && this.hvac_state == 'heat_cool';
-    return (dualActive ? [this._low, this._high] : [this._target]).filter(s => s != null);
+    return (this._dualActive() ? [this._low, this._high] : [this._target]).filter(s => s != null);
   }
 
   _isAmbientOnly(value) {
