@@ -67,8 +67,9 @@
     .idle { --mode_color: var(--idle_color); }
     .c_body { padding: 5%; }
     .c_icon, .prop { display: none; }
-    .climate_info { position: absolute; top: 82%; left: 50%; transform: translate(-50%, -50%); width: calc(clamp(150px, 90%, 300px) * 0.15); height: auto; aspect-ratio: 1 / 1; cursor: pointer; z-index: 5; }
-    .modes, .mode_color { position: absolute; max-width: 50px; top: 50%; left: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%); }
+    .climate_info { position: absolute; top: 82%; left: 50%; transform: translate(-50%, -50%); width: calc(clamp(150px, 90%, 300px) * 0.2); height: auto; aspect-ratio: 1 / 1; cursor: pointer; z-index: 5; }
+    .modes, .mode_color { position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%); }
+    .climate_info .modes { box-sizing: border-box; padding: 16%; display: flex; align-items: center; justify-content: center; }
     .modes ha-icon { color: var(--mode_color); --mdc-icon-size: 100%; }
     .dialog {
       background-color: #0000008c;
@@ -95,8 +96,8 @@
       border: 1px solid #ffffff;
       z-index: 10;
     }
-    .dialog span { width: 30%; margin: 1% 0; display: flex; justify-content: center; }
-    .dialog ha-icon { color: var(--mode_color); --mdc-icon-size: 60%; margin: 10%; cursor: pointer; }
+    .dialog span { width: 30%; aspect-ratio: 1 / 1; margin: 0; display: flex; align-items: center; justify-content: center; }
+    .dialog ha-icon { color: var(--mode_color); --mdc-icon-size: calc(var(--dialog-size, 300px) * 0.18); margin: 0; cursor: pointer; }
     .dialog.hide { display: none; }
     .dialog.pending { border: 1px solid var(--mode_color); box-shadow: 0px 0px 10px 0px var(--mode_color); animation: dialog-pending .8s infinite alternate; }
     @keyframes dialog-pending { from { box-shadow: 0px 0px 10px 0px var(--mode_color); } to { box-shadow: 0px 0px 0px 0px var(--mode_color); } }
@@ -566,47 +567,49 @@
       }
 
       _openDialog() {
-          this._modes_dialog.className = "dialog modes";
-          this._positionDialog();
-          // HA can resize the card at any time (layout changes, window resize): keep the overlay on the dial
-          if (!this._dialogResizeObserver && window.ResizeObserver) {
-            this._dialogResizeObserver = new ResizeObserver(() => {
-              if (!this._modes_dialog.classList.contains('hide')) this._positionDialog();
-            });
-            this._dialogResizeObserver.observe(this._root);
-          }
-        }
-
-        // Size and centre the overlay on the dial circle as actually rendered, measured
-        // from the live SVG, rather than assuming the dial's CSS size.
-        _positionDialog() {
-          const dialog = this._modes_dialog;
-          const parent = dialog.offsetParent; // containing block of the absolutely positioned overlay
-          if (!parent) return;
-          const svg = this._root.getBoundingClientRect();
-          const vb = this._root.viewBox.baseVal;
-          if (!svg.width || !svg.height || !vb || !vb.width || !vb.height) return;
-          // the viewBox is fitted into the SVG box with the default preserveAspectRatio (xMidYMid meet)
-          const scale = Math.min(svg.width / vb.width, svg.height / vb.height);
-          const radius = this._config.radius;
-          const cx = svg.left + (svg.width - vb.width * scale) / 2 + (radius - vb.x) * scale;
-          const cy = svg.top + (svg.height - vb.height * scale) / 2 + (radius - vb.y) * scale;
-          const p = parent.getBoundingClientRect();
-          // getBoundingClientRect is after CSS transforms; convert back to the parent's own pixels
-          const sx = parent.offsetWidth ? p.width / parent.offsetWidth : 1;
-          const sy = parent.offsetHeight ? p.height / parent.offsetHeight : 1;
-          Object.assign(dialog.style, {
-            position: 'absolute',
-            left: ((cx - p.left) / sx - parent.clientLeft) + 'px',
-            top: ((cy - p.top) / sy - parent.clientTop) + 'px',
-            width: (2 * radius * scale / sx) + 'px',
-            height: (2 * radius * scale / sy) + 'px',
-            minWidth: '0',
-            maxWidth: 'none',
-            margin: '0',
-            transform: 'translate(-50%, -50%)',
+        this._modes_dialog.className = "dialog modes";
+        this._positionDialog();
+        // HA can resize the card at any time (layout changes, window resize): keep the overlay on the dial
+        if (!this._dialogResizeObserver && window.ResizeObserver) {
+          this._dialogResizeObserver = new ResizeObserver(() => {
+            if (!this._modes_dialog.classList.contains('hide')) this._positionDialog();
           });
+          this._dialogResizeObserver.observe(this._root);
         }
+      }
+
+      // Size and centre the overlay on the dial circle as actually rendered, measured
+      // from the live SVG, rather than assuming the dial's CSS size.
+      _positionDialog() {
+        const dialog = this._modes_dialog;
+        const parent = dialog.offsetParent; // containing block of the absolutely positioned overlay
+        if (!parent) return;
+        const svg = this._root.getBoundingClientRect();
+        const vb = this._root.viewBox.baseVal;
+        if (!svg.width || !svg.height || !vb || !vb.width || !vb.height) return;
+        // the viewBox is fitted into the SVG box with the default preserveAspectRatio (xMidYMid meet)
+        const scale = Math.min(svg.width / vb.width, svg.height / vb.height);
+        const radius = this._config.radius;
+        const cx = svg.left + (svg.width - vb.width * scale) / 2 + (radius - vb.x) * scale;
+        const cy = svg.top + (svg.height - vb.height * scale) / 2 + (radius - vb.y) * scale;
+        const p = parent.getBoundingClientRect();
+        // getBoundingClientRect is after CSS transforms; convert back to the parent's own pixels
+        const sx = parent.offsetWidth ? p.width / parent.offsetWidth : 1;
+        const sy = parent.offsetHeight ? p.height / parent.offsetHeight : 1;
+        Object.assign(dialog.style, {
+          position: 'absolute',
+          left: ((cx - p.left) / sx - parent.clientLeft) + 'px',
+          top: ((cy - p.top) / sy - parent.clientTop) + 'px',
+          width: (2 * radius * scale / sx) + 'px',
+          height: (2 * radius * scale / sy) + 'px',
+          minWidth: '0',
+          maxWidth: 'none',
+          margin: '0',
+          transform: 'translate(-50%, -50%)',
+        });
+        // lets CSS size the mode icons in absolute units relative to the dial
+        dialog.style.setProperty('--dialog-size', (2 * radius * scale / sx) + 'px');
+      }
 
       _hideDialog() {
         this._modes_dialog.className = "dialog modes hide";

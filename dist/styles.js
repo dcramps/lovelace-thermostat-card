@@ -82,19 +82,26 @@ export function cssData(user) {
     left: 50%;
     transform: translate(-50%, -50%);
     /* size relative to the dial (clamped like .dial), kept square */
-    width: calc(clamp(150px, 90%, 300px) * 0.15);
+    width: calc(clamp(150px, 90%, 300px) * 0.2);
     height: auto;
     aspect-ratio: 1 / 1;
     --background-color: white;
   }
   .modes, .mode_color{
     position: absolute;
-    max-width: 50px;
     top: 50%;
     left: 50%;
     width: 100%;
     height: 100%;
     transform: translate(-50%, -50%);
+  }
+  /* mode button: icon centred with padding inside the circle */
+  .climate_info .modes {
+    box-sizing: border-box;
+    padding: 16%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .modes ha-icon {
     color: var(--mode_color);
@@ -126,16 +133,21 @@ export function cssData(user) {
     box-shadow: 0px 0px 10px 0px #696969;
     border: 1px solid #ffffff;
   }
+  /* each mode is a square cell, icon centred in it; rows are centred by the dialog's flex */
   .dialog span {
     width: 30%;
-    margin: 1% 0;
+    aspect-ratio: 1 / 1;
+    margin: 0;
     display: flex;
+    align-items: center;
     justify-content: center;
   }
   .dialog ha-icon {
     color: var(--mode_color);
-    --mdc-icon-size: 60%;
-    margin: 10%;
+    /* absolute size: a % here is applied twice inside ha-icon, shrinking and offsetting the glyph.
+       --dialog-size is set from the measured dial in _positionDialog */
+    --mdc-icon-size: calc(var(--dialog-size, 300px) * 0.18);
+    margin: 0;
   }
   .dialog.hide{
     display: none;
