@@ -89,19 +89,15 @@ class ThermostatCard extends HTMLElement {
   }
 
   setConfig(config) {
-    // Check config
     if (!config.entity && config.entity.split(".")[0] === 'climate') {
       throw new Error('Please define an entity');
     }
 
-    // Cleanup DOM
     const root = this.shadowRoot;
     
     if (root.lastChild) root.removeChild(root.lastChild);
 
-    // Prepare config defaults
     const cardConfig = deepClone(config);
-    // cardConfig.hvac = Object.assign({}, config.hvac);
     
     if (!cardConfig.diameter) cardConfig.diameter = 400;
     if (!cardConfig.pending) cardConfig.pending = 3;
@@ -113,7 +109,6 @@ class ThermostatCard extends HTMLElement {
     if (!cardConfig.num_ticks) cardConfig.num_ticks = 180;
     if (!cardConfig.tick_degrees) cardConfig.tick_degrees = 180;
 
-    // Extra config values generated for simplicity of updates
     cardConfig.radius = cardConfig.diameter / 2;
     cardConfig.ticks_outer_radius = cardConfig.diameter / 30;
     cardConfig.ticks_inner_radius = cardConfig.diameter / 8;

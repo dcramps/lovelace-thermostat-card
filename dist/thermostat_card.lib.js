@@ -32,14 +32,13 @@ export default class ThermostatUI {
     this._low = val.low;
     this._high = val.high;
     this._target = val.target;
-    // Re-evaluate every update: HA nulls setpoints in some modes (e.g. off)
     this.dual = (this._low != null && this._high != null);
   }
 
   constructor(config) {
-    this._config = config;  // need certain options for updates
-    this._ticks = [];       // need for dynamic tick updates
-    this._dual = false;     // by default is single temperature
+    this._config = config;
+    this._ticks = [];
+    this._dual = false;
     this._container = document.createElement('div');
     this._main_icon = document.createElement('div');
     this._modes_dialog = document.createElement('div');
@@ -50,7 +49,6 @@ export default class ThermostatUI {
     this._ic.innerHTML = `<ha-icon-button id="more" icon="mdi:dots-vertical" class="c_icon" role="button" tabindex="0" aria-disabled="false"></ha-icon-button>`;
     this._container.appendChild(this._ic)
 
-    // this._container.appendChild(this._buildTitle(config.title));
     this._ic.addEventListener('click', () => this.openProp());
     this._container.appendChild(this._load_icon('', ''));
     this.c_body = document.createElement('div');
@@ -101,14 +99,13 @@ export default class ThermostatUI {
     this._updateClass('has_dual', this.dual);
     let tick_label, from, to;
     const tick_indexes = [];
-    const ambient_index = SvgUtil.restrictToRange(Math.round((this.ambient - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
+    const ambient_bounds = this._ambientTickBounds();
     const target_index = SvgUtil.restrictToRange(Math.round((this._target - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
     const high_index = SvgUtil.restrictToRange(Math.round((this._high - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
     const low_index = SvgUtil.restrictToRange(Math.round((this._low - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
 
-    // Only some states support dual temp adjustment, even if the hvac is generally dual capable
     let dual_state = (this.hvac_state == "heat_cool") || (this.hvac_state == "off")
-    let tick_state = this.hvac_state; // Track effective state for tick coloring
+    let tick_state = this.hvac_state;
 
     if (this.dual && dual_state) {
       tick_label = [this._low, this._high, this.ambient].sort((a, b) => a - b);
@@ -120,24 +117,19 @@ export default class ThermostatUI {
         case 'heat_cool':
           this._load_icon(this.hvac_state, 'sun-snowflake-variant');
 
-          // Always position: low to left of tick (-8), high to right of tick (+8)
-          // Ambient positioned based on where it falls relative to setpoints
-          if (high_index < ambient_index) {
-            // Cooling needed: ambient is highest
+          if (Number(this._high) < Number(this.ambient)) {
             from = high_index;
-            to = ambient_index;
-            tick_state = 'cool'; // Cooling needed - use blue ticks
+            to = ambient_bounds.below;
+            tick_state = 'cool';
             this._updateTemperatureSlot(this._high, 8, `temperature_slot_2`);
             this._updateTemperatureSlot(this.ambient, -8, `temperature_slot_3`);
-          } else if (low_index > ambient_index) {
-            // Heating needed: ambient is lowest
-            from = ambient_index;
+          } else if (Number(this._low) > Number(this.ambient)) {
+            from = ambient_bounds.above;
             to = low_index;
-            tick_state = 'heat'; // Heating needed - use orange ticks
+            tick_state = 'heat';
             this._updateTemperatureSlot(this.ambient, 8, `temperature_slot_1`);
             this._updateTemperatureSlot(this._low, -8, `temperature_slot_2`);
           } else {
-            // Ambient is between setpoints (comfort zone)
             this._updateTemperatureSlot(this._low, -8, `temperature_slot_1`);
             this._updateTemperatureSlot(this.ambient, 0, `temperature_slot_2`);
             this._updateTemperatureSlot(this._high, 8, `temperature_slot_3`);
@@ -146,7 +138,6 @@ export default class ThermostatUI {
 
         case 'off':
           this._load_icon(this.hvac_state, 'power');
-          // When off, only show ambient temperature, hide setpoints
           this._updateTemperatureSlot(null, 0, `temperature_slot_1`);
           this._updateTemperatureSlot(this.ambient, 0, `temperature_slot_2`);
           this._updateTemperatureSlot(null, 0, `temperature_slot_3`);
@@ -168,32 +159,32 @@ export default class ThermostatUI {
         case 'cool':
           this._load_icon(this.hvac_state, 'snowflake');
 
-          if (target_index <= ambient_index) {
+          if (Number(this._target) <= Number(this.ambient)) {
             from = target_index;
-            to = ambient_index;
+            to = ambient_bounds.below;
           }
           break;
         case 'heat':
           this._load_icon(this.hvac_state, 'fire');
 
-          if (target_index >= ambient_index) {
-            from = ambient_index;
+          if (Number(this._target) >= Number(this.ambient)) {
+            from = ambient_bounds.above;
             to = target_index;
           }
           break;
         case 'heat_cool':
           this._load_icon(this.hvac_state, 'sun-snowflake-variant');
 
-          if (target_index >= ambient_index) {
-            from = ambient_index;
+          if (Number(this._target) >= Number(this.ambient)) {
+            from = ambient_bounds.above;
             to = target_index;
           }
           break;
         case 'auto':
           this._load_icon(this.hvac_state, 'atom');
 
-          if (target_index >= ambient_index) {
-            from = ambient_index;
+          if (Number(this._target) >= Number(this.ambient)) {
+            from = ambient_bounds.above;
             to = target_index;
           }
           break;
@@ -207,8 +198,6 @@ export default class ThermostatUI {
       }
     }
 
-    // When off, setpoints are irrelevant (and HA usually reports them as null,
-    // which would otherwise clamp to index 0 and draw a large tick at the minimum)
     if (this.hvac_state == 'off') tick_label = [this.ambient];
     tick_label = tick_label.filter(v => v !== null && v !== undefined && v !== '' && !isNaN(v));
     tick_label.forEach(item => tick_indexes.push(SvgUtil.restrictToRange(Math.round((item - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1)));
@@ -265,15 +254,18 @@ export default class ThermostatUI {
     }
   }
 
-  // Setpoints currently drawn on the ring (none when off)
+  _ambientTickBounds() {
+    const config = this._config;
+    const pos = SvgUtil.restrictToRange((this.ambient - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1), 0, config.num_ticks - 1);
+    return { above: Math.ceil(pos - 1e-6), below: Math.floor(pos + 1e-6) };
+  }
+
   _visibleSetpoints() {
     if (this.hvac_state == 'off') return [];
     const dualActive = this.dual && this.hvac_state == 'heat_cool';
     return (dualActive ? [this._low, this._high] : [this._target]).filter(s => s != null);
   }
 
-  // True when a ring value is the current temperature and not also a setpoint.
-  // If they coincide, the marker counts as the setpoint and stays fully opaque.
   _isAmbientOnly(value) {
     if (value == null || this.ambient == null || Number(value) != Number(this.ambient)) return false;
     return !this._visibleSetpoints().some(s => Number(s) == Number(value));
@@ -310,7 +302,6 @@ export default class ThermostatUI {
   _updateTicks(from, to, large_ticks, hvac_state) {
     const config = this._config;
 
-    // Calculate tick length and create smaller version for half-degree ticks
     const tickLength = config.ticks_inner_radius - config.ticks_outer_radius;
     const smallTickInner = config.ticks_outer_radius + tickLength * (2/3);
 
@@ -333,20 +324,22 @@ export default class ThermostatUI {
       [config.radius - 1.5, config.ticks_inner_radius + 20]
     ];
 
-    // Current-temperature tick gets faded unless a setpoint shares its tick
     const toIndex = (t) => SvgUtil.restrictToRange(Math.round((t - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1);
-    const ambientIndex = this.ambient != null ? toIndex(this.ambient) : null;
-    const fadeAmbientTick = ambientIndex != null && !this._visibleSetpoints().map(toIndex).includes(ambientIndex);
+    const ambient = Number(this.ambient);
+    const hasAmbient = this.ambient != null && this.ambient !== '' && !isNaN(ambient);
+    large_ticks = [...large_ticks];
+    if (hasAmbient) {
+      const i = large_ticks.indexOf(toIndex(ambient));
+      if (i >= 0) large_ticks.splice(i, 1);
+    }
 
     this._ticks.forEach((tick, index) => {
       let isLarge = false;
       let isActive = (from !== null && from !== undefined && index >= from && index <= to) ? 'active ' + hvac_state : '';
       large_ticks.forEach(i => isLarge = isLarge || (index == i));
       if (isLarge) isActive += ' large';
-      if (isLarge && fadeAmbientTick && index === ambientIndex) isActive += ' ambient';
       const theta = config.tick_degrees / (config.num_ticks - 1);
       
-      // Determine if this is a half-degree tick (odd index = half degree)
       const isHalfDegree = index % 2 === 1;
       let points = tickPoints;
       if (isLarge) points = tickPointsLarge;
@@ -357,11 +350,27 @@ export default class ThermostatUI {
         class: isActive
       });
     });
+    this._updateAmbientMarker(tickPointsLarge, hasAmbient ? ambient : null);
+  }
+
+  _updateAmbientMarker(points, value) {
+    const marker = this._ambientMarker;
+    if (!marker) return;
+    if (value == null) {
+      SvgUtil.attributes(marker, { d: '', class: 'dial__ambient-marker' });
+      return;
+    }
+    const config = this._config;
+    const pegged = SvgUtil.restrictToRange(value, this.min_value, this.max_value);
+    const angle = config.tick_degrees * (pegged - this.min_value) / (this.max_value - this.min_value) - config.offset_degrees;
+    SvgUtil.attributes(marker, {
+      d: SvgUtil.pointsToPath(SvgUtil.rotatePoints(points, angle, [config.radius, config.radius])),
+      class: 'dial__ambient-marker large' + (this._isAmbientOnly(value) ? ' ambient' : ''),
+    });
   }
 
   _updateDialog(modes, hass) {
     this._modes_dialog.innerHTML = "";
-    // Fixed overlay order (3 per row): heat_cool, heat, cool first; off always last on its own
     const MODE_ORDER = ['heat_cool', 'heat', 'cool', 'auto', 'dry', 'fan_only'];
     const rank = (m) => m === 'off' ? Infinity : (MODE_ORDER.indexOf(m) + 1 || MODE_ORDER.length + 1);
     modes = [...(modes || [])].sort((a, b) => rank(a) - rank(b));
@@ -396,7 +405,6 @@ export default class ThermostatUI {
       let d = document.createElement('span');
       d.innerHTML = `<ha-icon class="modeicon ${mode}" icon="mdi:${icon}"></ha-icon>`
       d.addEventListener('click', (e) => this._setMode(e, mode, hass));
-      //this._modes[i].push(d);
       this._modes_dialog.appendChild(d)
     }
   }
@@ -417,7 +425,6 @@ export default class ThermostatUI {
   _openDialog() {
     this._modes_dialog.className = "dialog modes";
     this._positionDialog();
-    // HA can resize the card at any time (layout changes, window resize): keep the overlay on the dial
     if (!this._dialogResizeObserver && window.ResizeObserver) {
       this._dialogResizeObserver = new ResizeObserver(() => {
         if (!this._modes_dialog.classList.contains('hide')) this._positionDialog();
@@ -426,22 +433,18 @@ export default class ThermostatUI {
     }
   }
 
-  // Size and centre the overlay on the dial circle as actually rendered, measured
-  // from the live SVG, rather than assuming the dial's CSS size.
   _positionDialog() {
     const dialog = this._modes_dialog;
-    const parent = dialog.offsetParent; // containing block of the absolutely positioned overlay
+    const parent = dialog.offsetParent;
     if (!parent) return;
     const svg = this._root.getBoundingClientRect();
     const vb = this._root.viewBox.baseVal;
     if (!svg.width || !svg.height || !vb || !vb.width || !vb.height) return;
-    // the viewBox is fitted into the SVG box with the default preserveAspectRatio (xMidYMid meet)
     const scale = Math.min(svg.width / vb.width, svg.height / vb.height);
     const radius = this._config.radius;
     const cx = svg.left + (svg.width - vb.width * scale) / 2 + (radius - vb.x) * scale;
     const cy = svg.top + (svg.height - vb.height * scale) / 2 + (radius - vb.y) * scale;
     const p = parent.getBoundingClientRect();
-    // getBoundingClientRect is after CSS transforms; convert back to the parent's own pixels
     const sx = parent.offsetWidth ? p.width / parent.offsetWidth : 1;
     const sy = parent.offsetHeight ? p.height / parent.offsetHeight : 1;
     Object.assign(dialog.style, {
@@ -455,7 +458,6 @@ export default class ThermostatUI {
       margin: '0',
       transform: 'translate(-50%, -50%)',
     });
-    // lets CSS size the mode icons in absolute units relative to the dial
     dialog.style.setProperty('--dialog-size', (2 * radius * scale / sx) + 'px');
   }
 
@@ -492,7 +494,6 @@ export default class ThermostatUI {
     return this._modes_dialog;
   }
 
-  // build black dial
   _buildDial(radius) {
     return SvgUtil.createSVGElement('circle', {
       cx: radius,
@@ -502,7 +503,6 @@ export default class ThermostatUI {
     })
   }
 
-  // build arc ring around ticks area
   _buildRing(radius) {
     const config = this._config;
     const startAngle = 360 - config.offset_degrees;
@@ -522,6 +522,8 @@ export default class ThermostatUI {
       this._ticks.push(tick);
       tick_element.appendChild(tick);
     }
+    this._ambientMarker = SvgUtil.createSVGElement('path', { class: 'dial__ambient-marker' });
+    tick_element.appendChild(this._ambientMarker);
     return tick_element;
   }
 
@@ -552,7 +554,6 @@ export default class ThermostatUI {
     });
     const text = SvgUtil.createSVGElement('tspan', {
     });
-    // hack
     if (name == 'target' || name == 'ambient') offset += 20;
     const superscript = SvgUtil.createSVGElement('tspan', {
       x: radius + radius / 3.1 + offset,
@@ -671,7 +672,6 @@ export default class ThermostatUI {
             }
           }
           
-          // Record where we started dragging from
           this._dragStartAngle = getAngleFromPosition(pos.x, pos.y);
           this._isDragging = true;
           this._enableControls();
@@ -685,31 +685,25 @@ export default class ThermostatUI {
     const handleDragMove = (e) => {
       if (!this._isDragging || !this._dragTarget) return;
       
-      // Reset the timeout while dragging
       this._enableControls();
       
       const pos = getEventPosition(e);
       const currentAngle = getAngleFromPosition(pos.x, pos.y);
       
-      // Calculate how much the angle has changed from where we started
       let angleDelta = currentAngle - this._dragStartAngle;
       
-      // Handle wrap-around (e.g., going from 350 to 10 degrees)
       if (angleDelta > 180) angleDelta -= 360;
       if (angleDelta < -180) angleDelta += 360;
       
-      // Convert the starting temp to angle, add the delta, convert back to temp
       const startTempAngle = temperatureToAngle(this._dragStartTemp);
       let newAngle = startTempAngle + angleDelta;
       
-      // Normalize angle
       if (newAngle < 0) newAngle += 360;
       if (newAngle >= 360) newAngle -= 360;
       
       const temp = angleToTemperature(newAngle);
       const config = this._config;
 
-      // Helper to calculate tick index from temperature
       const tempToTickIndex = (t) => SvgUtil.restrictToRange(
         Math.round((t - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 
         0, config.num_ticks - 1
@@ -722,14 +716,13 @@ export default class ThermostatUI {
         this._updateTemperatureSlot(temps[0], -8, 'temperature_slot_1');
         this._updateTemperatureSlot(temps[1], 8, 'temperature_slot_2');
         
-        // Update arc segment
         const target_index = tempToTickIndex(this._target);
-        const ambient_index = tempToTickIndex(this._ambient);
+        const ambient_bounds = this._ambientTickBounds();
         let from = null, to = null;
-        if (this.hvac_state === 'cool' && target_index <= ambient_index) {
-          from = target_index; to = ambient_index;
-        } else if ((this.hvac_state === 'heat' || this.hvac_state === 'auto') && target_index >= ambient_index) {
-          from = ambient_index; to = target_index;
+        if (this.hvac_state === 'cool' && Number(this._target) <= Number(this.ambient)) {
+          from = target_index; to = ambient_bounds.below;
+        } else if ((this.hvac_state === 'heat' || this.hvac_state === 'auto') && Number(this._target) >= Number(this.ambient)) {
+          from = ambient_bounds.above; to = target_index;
         }
         const tick_indexes = temps.map(t => tempToTickIndex(t));
         this._updateTicks(from, to, tick_indexes, this.hvac_state);
@@ -739,23 +732,21 @@ export default class ThermostatUI {
           this._low = this._high - config.idle_zone;
         }
         this._updateText('low', this._low);
-        // Update all 3 slots based on sorted positions
         const temps = [this._low, this._high, this._ambient].sort((a, b) => a - b);
         this._updateTemperatureSlot(temps[0], -8, 'temperature_slot_1');
         this._updateTemperatureSlot(temps[1], 0, 'temperature_slot_2');
         this._updateTemperatureSlot(temps[2], 8, 'temperature_slot_3');
         
-        // Update arc segment
         const low_index = tempToTickIndex(this._low);
         const high_index = tempToTickIndex(this._high);
-        const ambient_index = tempToTickIndex(this._ambient);
+        const ambient_bounds = this._ambientTickBounds();
         let from = null, to = null;
         let tick_state = this.hvac_state;
-        if (high_index < ambient_index) {
-          from = high_index; to = ambient_index;
+        if (Number(this._high) < Number(this.ambient)) {
+          from = high_index; to = ambient_bounds.below;
           tick_state = 'cool';
-        } else if (low_index > ambient_index) {
-          from = ambient_index; to = low_index;
+        } else if (Number(this._low) > Number(this.ambient)) {
+          from = ambient_bounds.above; to = low_index;
           tick_state = 'heat';
         }
         const tick_indexes = temps.map(t => tempToTickIndex(t));
@@ -766,23 +757,21 @@ export default class ThermostatUI {
           this._high = this._low + config.idle_zone;
         }
         this._updateText('high', this._high);
-        // Update all 3 slots based on sorted positions
         const temps = [this._low, this._high, this._ambient].sort((a, b) => a - b);
         this._updateTemperatureSlot(temps[0], -8, 'temperature_slot_1');
         this._updateTemperatureSlot(temps[1], 0, 'temperature_slot_2');
         this._updateTemperatureSlot(temps[2], 8, 'temperature_slot_3');
         
-        // Update arc segment
         const low_index = tempToTickIndex(this._low);
         const high_index = tempToTickIndex(this._high);
-        const ambient_index = tempToTickIndex(this._ambient);
+        const ambient_bounds = this._ambientTickBounds();
         let from = null, to = null;
         let tick_state = this.hvac_state;
-        if (high_index < ambient_index) {
-          from = high_index; to = ambient_index;
+        if (Number(this._high) < Number(this.ambient)) {
+          from = high_index; to = ambient_bounds.below;
           tick_state = 'cool';
-        } else if (low_index > ambient_index) {
-          from = ambient_index; to = low_index;
+        } else if (Number(this._low) > Number(this.ambient)) {
+          from = ambient_bounds.above; to = low_index;
           tick_state = 'heat';
         }
         const tick_indexes = temps.map(t => tempToTickIndex(t));
@@ -801,12 +790,10 @@ export default class ThermostatUI {
       }
     };
 
-    // Mouse events on the root to catch clicks on slots
     this._root.addEventListener('mousedown', handleDragStart);
     document.addEventListener('mousemove', handleDragMove);
     document.addEventListener('mouseup', handleDragEnd);
 
-    // Touch events
     this._root.addEventListener('touchstart', handleDragStart, { passive: false });
     document.addEventListener('touchmove', handleDragMove, { passive: false });
     document.addEventListener('touchend', handleDragEnd);
@@ -825,7 +812,6 @@ class SvgUtil {
       element.setAttribute(i, attrs[i]);
     }
   }
-  // Rotate a cartesian point about given origin by X degrees
   static rotatePoint(point, angle, origin) {
     const radians = angle * Math.PI / 180;
     const x = point[0] - origin[0];
@@ -834,11 +820,9 @@ class SvgUtil {
     const y1 = x * Math.sin(radians) + y * Math.cos(radians) + origin[1];
     return [x1, y1];
   }
-  // Rotate an array of cartesian points about a given origin by X degrees
   static rotatePoints(points, angle, origin) {
     return points.map((point) => this.rotatePoint(point, angle, origin));
   }
-  // Given an array of points, return an SVG path string representing the shape they define
   static pointsToPath(points) {
     return points.map((point, iPoint) => (iPoint > 0 ? 'L' : 'M') + point[0] + ' ' + point[1]).join(' ') + 'Z';
   }
@@ -856,21 +840,17 @@ class SvgUtil {
   }
 
   static arcDonutPath(cx, cy, rOuter, rInner, startAngle, endAngle) {
-    // Convert angles to radians (angles are in degrees, 0 = top, clockwise)
     const toRad = (deg) => (deg - 90) * Math.PI / 180;
     const startRad = toRad(startAngle);
     const endRad = toRad(endAngle);
     
-    // Calculate points
     const outerStart = { x: cx + rOuter * Math.cos(startRad), y: cy + rOuter * Math.sin(startRad) };
     const outerEnd = { x: cx + rOuter * Math.cos(endRad), y: cy + rOuter * Math.sin(endRad) };
     const innerStart = { x: cx + rInner * Math.cos(startRad), y: cy + rInner * Math.sin(startRad) };
     const innerEnd = { x: cx + rInner * Math.cos(endRad), y: cy + rInner * Math.sin(endRad) };
     
-    // Determine if arc is greater than 180 degrees
     const largeArc = (endAngle - startAngle) > 180 ? 1 : 0;
     
-    // Build path: outer arc, line to inner, inner arc (reverse), close
     return [
       'M', outerStart.x, outerStart.y,
       'A', rOuter, rOuter, 0, largeArc, 1, outerEnd.x, outerEnd.y,
@@ -888,7 +868,6 @@ class SvgUtil {
     return x;
   }
 
-  // Restrict a number to a min + max range
   static restrictToRange(val, min, max) {
     if (val < min) return min;
     if (val > max) return max;
@@ -901,11 +880,11 @@ class SvgUtil {
   }
 
   static anglesToSectors(radius, startAngle, angle) {
-    let aRad = 0 // Angle in Rad
-    let z = 0 // Size z
-    let x = 0 // Side x
-    let X = 0 // SVG X coordinate
-    let Y = 0 // SVG Y coordinate
+    let aRad = 0
+    let z = 0
+    let x = 0
+    let X = 0
+    let Y = 0
     const aCalc = (angle > 180) ? 360 - angle : angle;
     aRad = aCalc * Math.PI / 180;
     z = Math.sqrt(2 * radius * radius - (2 * radius * radius * Math.cos(aRad)));

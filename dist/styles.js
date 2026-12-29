@@ -81,7 +81,6 @@ export function cssData(user) {
     top: 82%;
     left: 50%;
     transform: translate(-50%, -50%);
-    /* size relative to the dial (clamped like .dial), kept square */
     width: calc(clamp(150px, 90%, 300px) * 0.2);
     height: auto;
     aspect-ratio: 1 / 1;
@@ -95,7 +94,6 @@ export function cssData(user) {
     height: 100%;
     transform: translate(-50%, -50%);
   }
-  /* mode button: icon centred with padding inside the circle */
   .climate_info .modes {
     box-sizing: border-box;
     padding: 16%;
@@ -110,14 +108,12 @@ export function cssData(user) {
   .dialog{
     background-color:#0000008c;
     box-sizing: border-box;
-    /* match the dial exactly: same width clamp, always square */
     width: 90%;
     height: auto;
     max-width: 300px;
     min-width: 150px;
     max-height: none;
     aspect-ratio: 1 / 1;
-    /* without these, 3 rows of icons force the box taller than wide */
     min-height: 0;
     overflow: hidden;
     margin: 0;
@@ -133,7 +129,6 @@ export function cssData(user) {
     box-shadow: 0px 0px 10px 0px #696969;
     border: 1px solid #ffffff;
   }
-  /* each mode is a square cell, icon centred in it; rows are centred by the dialog's flex */
   .dialog span {
     width: 30%;
     aspect-ratio: 1 / 1;
@@ -144,8 +139,6 @@ export function cssData(user) {
   }
   .dialog ha-icon {
     color: var(--mode_color);
-    /* absolute size: a % here is applied twice inside ha-icon, shrinking and offsetting the glyph.
-       --dialog-size is set from the measured dial in _positionDialog */
     --mdc-icon-size: calc(var(--dialog-size, 300px) * 0.18);
     margin: 0;
   }
@@ -249,7 +242,6 @@ export function cssData(user) {
   .dial__ticks path.large {
     fill: white;
   }
-  /* current temperature: faded so it reads differently from the setpoint */
   .dial__ticks path.large.ambient {
     opacity: 0.5;
   }
