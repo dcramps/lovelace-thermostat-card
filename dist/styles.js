@@ -81,8 +81,10 @@ export function cssData(user) {
     top: 82%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 14%;
-    height: 14%;
+    /* size relative to the dial (clamped like .dial), kept square */
+    width: calc(clamp(150px, 90%, 300px) * 0.15);
+    height: auto;
+    aspect-ratio: 1 / 1;
     --background-color: white;
   }
   .modes, .mode_color{
@@ -100,31 +102,40 @@ export function cssData(user) {
   }
   .dialog{
     background-color:#0000008c;
+    box-sizing: border-box;
+    /* match the dial exactly: same width clamp, always square */
     width: 90%;
-    height: 90%;
+    height: auto;
     max-width: 300px;
     min-width: 150px;
-    margin: 5%;
+    max-height: none;
+    aspect-ratio: 1 / 1;
+    /* without these, 3 rows of icons force the box taller than wide */
+    min-height: 0;
+    overflow: hidden;
+    margin: 0;
     border-radius: 50%;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     align-items: center;
     align-content: center;
-    top: 45%;
-    left: 45%;
+    top: 50%;
+    left: 50%;
     backdrop-filter: blur(6px) grayscale(50%);
     box-shadow: 0px 0px 10px 0px #696969;
     border: 1px solid #ffffff;
   }
   .dialog span {
-    width:33%;
-    margin: 3% 0;
+    width: 30%;
+    margin: 1% 0;
+    display: flex;
+    justify-content: center;
   }
   .dialog ha-icon {
     color: var(--mode_color);
-    --mdc-icon-size: 70%;
-    margin: 15%;
+    --mdc-icon-size: 60%;
+    margin: 10%;
   }
   .dialog.hide{
     display: none;
@@ -161,7 +172,7 @@ export function cssData(user) {
     min-width: 150px;
     display: block;
     margin: 0 auto;
-    --thermostat-off-fill: #000000c2;
+    --thermostat-off-fill: transparent;
     --thermostat-path-color: rgba(255, 255, 255, 0.3);
     --thermostat-path-active-color: rgba(255, 255, 255, 0.8);
     --thermostat-path-active-color-large: rgba(255, 255, 255, 1);

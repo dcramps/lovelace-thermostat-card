@@ -32,7 +32,8 @@ export default class ThermostatUI {
     this._low = val.low;
     this._high = val.high;
     this._target = val.target;
-    if (this._low && this._high) this.dual = true;
+    // Re-evaluate every update: HA nulls setpoints in some modes (e.g. off)
+    this.dual = (this._low != null && this._high != null);
   }
 
   constructor(config) {
@@ -117,7 +118,7 @@ export default class ThermostatUI {
 
       switch (this.hvac_state) {
         case 'heat_cool':
-          this._load_icon(this.hvac_state, 'sync');
+          this._load_icon(this.hvac_state, 'sun-snowflake-variant');
 
           // Always position: low to left of tick (-8), high to right of tick (+8)
           // Ambient positioned based on where it falls relative to setpoints
@@ -181,7 +182,7 @@ export default class ThermostatUI {
           }
           break;
         case 'heat_cool':
-          this._load_icon(this.hvac_state, 'sync');
+          this._load_icon(this.hvac_state, 'sun-snowflake-variant');
 
           if (target_index >= ambient_index) {
             from = ambient_index;
@@ -206,6 +207,10 @@ export default class ThermostatUI {
       }
     }
 
+    // When off, setpoints are irrelevant (and HA usually reports them as null,
+    // which would otherwise clamp to index 0 and draw a large tick at the minimum)
+    if (this.hvac_state == 'off') tick_label = [this.ambient];
+    tick_label = tick_label.filter(v => v !== null && v !== undefined && v !== '' && !isNaN(v));
     tick_label.forEach(item => tick_indexes.push(SvgUtil.restrictToRange(Math.round((item - this.min_value) / (this.max_value - this.min_value) * (config.num_ticks - 1)), 0, config.num_ticks - 1)));
     this._updateTicks(from, to, tick_indexes, tick_state);
     this._updateText('ambient', this.ambient);
@@ -335,6 +340,10 @@ export default class ThermostatUI {
 
   _updateDialog(modes, hass) {
     this._modes_dialog.innerHTML = "";
+    // Fixed overlay order (3 per row): heat_cool, heat, cool first; off always last on its own
+    const MODE_ORDER = ['heat_cool', 'heat', 'cool', 'auto', 'dry', 'fan_only'];
+    const rank = (m) => m === 'off' ? Infinity : (MODE_ORDER.indexOf(m) + 1 || MODE_ORDER.length + 1);
+    modes = [...(modes || [])].sort((a, b) => rank(a) - rank(b));
     for (var i = 0; i < modes.length; i++) {
       let icon;
       let mode = modes[i];
@@ -355,7 +364,7 @@ export default class ThermostatUI {
           icon = 'atom';
           break;
         case 'heat_cool':
-          icon = 'sync';
+          icon = 'sun-snowflake-variant';
           break;
         case 'off':
           icon = 'power';
@@ -393,17 +402,11 @@ export default class ThermostatUI {
   }
 
   _setMode(e, mode, hass) {
-    console.log(mode);
-    let config = this._config;
-    if (this._timeoutHandlerMode) clearTimeout(this._timeoutHandlerMode);
     hass.callService('climate', 'set_hvac_mode', {
       entity_id: this._config.entity,
       hvac_mode: mode,
     });
-    this._modes_dialog.className = "dialog modes " + mode + " pending";
-    this._timeoutHandlerMode = setTimeout(() => {
-      this._modes_dialog.className = "dialog modes hide";
-    }, config.pending * 1000);
+    this._hideDialog();
     e.stopPropagation();
   }
 

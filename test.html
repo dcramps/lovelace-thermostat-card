@@ -17,7 +17,7 @@
       align-items: center;
     }
     h1 { color: white; margin-bottom: 20px; }
-    .thermostat-container { width: 100%; max-width: 350px; margin: 20px auto; }
+    .thermostat-container { position: relative; width: 100%; max-width: 350px; margin: 20px auto; }
     .controls {
       background: rgba(255, 255, 255, 0.1);
       border-radius: 12px;
@@ -36,7 +36,7 @@
     .status span { color: #4fc3f7; font-weight: bold; }
 
     /* Thermostat styles */
-    ha-card {
+    ha-card, .thermostat-container {
       overflow: hidden;
       --auto_color: rgb(227, 99, 4, 1);
       --cool_color: rgba(0, 122, 241, 0.6);
@@ -60,9 +60,42 @@
     .idle { --mode_color: var(--idle_color); }
     .c_body { padding: 5%; }
     .c_icon, .prop { display: none; }
-    .climate_info { position: absolute; top: 82%; left: 50%; transform: translate(-50%, -50%); width: 14%; height: 14%; }
+    .climate_info { position: absolute; top: 82%; left: 50%; transform: translate(-50%, -50%); width: calc(clamp(150px, 90%, 300px) * 0.15); height: auto; aspect-ratio: 1 / 1; cursor: pointer; z-index: 5; }
     .modes, .mode_color { position: absolute; max-width: 50px; top: 50%; left: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%); }
-    .dialog { display: none; }
+    .modes ha-icon { color: var(--mode_color); --mdc-icon-size: 100%; }
+    .dialog {
+      background-color: #0000008c;
+      box-sizing: border-box;
+      width: 90%;
+      height: auto;
+      max-width: 300px;
+      min-width: 150px;
+      max-height: none;
+      aspect-ratio: 1 / 1;
+      min-height: 0;
+      overflow: hidden;
+      margin: 0;
+      border-radius: 50%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      align-content: center;
+      top: 50%;
+      left: 50%;
+      backdrop-filter: blur(6px) grayscale(50%);
+      box-shadow: 0px 0px 10px 0px #696969;
+      border: 1px solid #ffffff;
+      z-index: 10;
+    }
+    .dialog span { width: 30%; margin: 1% 0; display: flex; justify-content: center; }
+    .dialog ha-icon { color: var(--mode_color); --mdc-icon-size: 60%; margin: 10%; cursor: pointer; }
+    .dialog.hide { display: none; }
+    .dialog.pending { border: 1px solid var(--mode_color); box-shadow: 0px 0px 10px 0px var(--mode_color); animation: dialog-pending .8s infinite alternate; }
+    @keyframes dialog-pending { from { box-shadow: 0px 0px 10px 0px var(--mode_color); } to { box-shadow: 0px 0px 0px 0px var(--mode_color); } }
+    /* Stand-in for HA's <ha-icon> (see MockHaIcon in the script) */
+    ha-icon { display: flex; align-items: center; justify-content: center; width: var(--mdc-icon-size, 24px); aspect-ratio: 1 / 1; line-height: 1; container-type: inline-size; }
+    ha-icon .mock-icon { font-size: 80cqw; white-space: nowrap; }
     .dot_r { height: 100%; width: 100%; background-color: white; border-radius: 50%; display: inline-block; opacity: 0.1; }
     .dot_h { visibility: hidden; }
     .dial {
@@ -71,7 +104,7 @@
       min-width: 150px;
       display: block;
       margin: 0 auto;
-      --thermostat-off-fill: #000000c2;
+      --thermostat-off-fill: transparent;
       --thermostat-path-color: rgba(255, 255, 255, 0.3);
       --thermostat-path-active-color: rgba(255, 255, 255, 0.8);
       --thermostat-text-color: white;
@@ -142,6 +175,27 @@
   <p style="color: rgba(255,255,255,0.5); margin-top: 20px; font-size: 12px;">Drag along the outer edge of the dial to set temperature</p>
 
   <script>
+    // ============ MOCK <ha-icon> ============
+    // HA provides <ha-icon icon="mdi:..."> at runtime; outside HA we fake it with
+    // glyphs so the same innerHTML the real card generates renders something.
+    const MOCK_ICON_GLYPHS = {
+      'mdi:fire': '🔥', 'mdi:snowflake': '❄', 'mdi:sun-snowflake-variant': '☀❄', 'mdi:atom': '⚛',
+      'mdi:power': '⏻', 'mdi:fan': '✇', 'mdi:water-percent': '💧',
+      'mdi:dots-horizontal': '…', 'mdi:help': '?',
+    };
+    class MockHaIcon extends HTMLElement {
+      static get observedAttributes() { return ['icon']; }
+      connectedCallback() { this._render(); }
+      attributeChangedCallback() { this._render(); }
+      _render() {
+        const glyph = MOCK_ICON_GLYPHS[this.getAttribute('icon')] ?? '';
+        this.innerHTML = `<span class="mock-icon">${glyph}</span>`;
+        // multi-glyph stand-ins (e.g. sun + snowflake) need to shrink to fit
+        if ([...glyph].length > 1) this.firstElementChild.style.fontSize = '45cqw';
+      }
+    }
+    customElements.define('ha-icon', MockHaIcon);
+
     // ============ INLINED thermostat_card.lib.js ============
     class SvgUtil {
       static createSVGElement(tag, attributes) {
@@ -234,7 +288,7 @@
         this._low = val.low;
         this._high = val.high;
         this._target = val.target;
-        if (this._low && this._high) this.dual = true;
+        this.dual = (this._low != null && this._high != null);
       }
 
       constructor(config) {
@@ -272,6 +326,9 @@
         this._buildControls(config.radius);
         this._setupDragToSet(config.radius);
         this._root.addEventListener('click', () => this._enableControls());
+        this._container.appendChild(this._buildDialog());
+        this._main_icon.addEventListener('click', () => this._openDialog());
+        this._modes_dialog.addEventListener('click', () => this._hideDialog());
         this._updateText('title', config.title);
       }
 
@@ -281,6 +338,7 @@
         this.min_value = options.min_value;
         this.max_value = options.max_value;
         this.hvac_state = options.hvac_state;
+        this.hvac_modes = options.hvac_modes || [];
         this.temperature = {
           low: options.target_temperature_low,
           high: options.target_temperature_high,
@@ -343,6 +401,10 @@
         this._updateTicks(from, to, tick_indexes, tick_state);
         this._updateText('ambient', this.ambient);
         this._updateEdit(false);
+        const icon = ThermostatUI.modeIcon(this.hvac_state);
+        if (icon === 'help') this._load_icon('more', 'dots-horizontal');
+        else this._load_icon(this.hvac_state, icon);
+        this._updateDialog(this.hvac_modes, hass);
       }
 
       _updateEdit(show_edit) { SvgUtil.setClass(this._root, 'dial--edit', show_edit); }
@@ -418,8 +480,57 @@
       }
 
       _load_icon(state, ic_name) {
-        this._main_icon.innerHTML = `<div class="climate_info"><div class="mode_color"><span class="${ic_name ? 'dot_r' : 'dot_h'}"></span></div></div>`;
+        const ic_dot = ic_name == '' ? 'dot_h' : 'dot_r';
+        this._main_icon.innerHTML = `
+          <div class="climate_info">
+            <div class="mode_color"><span class="${ic_dot}"></span></div>
+            <div class="modes"><ha-icon class="${state}" icon="mdi:${ic_name}"></ha-icon></div>
+          </div>
+        `;
         return this._main_icon;
+      }
+
+      static modeIcon(mode) {
+        return {
+          dry: 'water-percent', fan_only: 'fan', cool: 'snowflake', heat: 'fire',
+          auto: 'atom', heat_cool: 'sun-snowflake-variant', off: 'power',
+        }[mode] || 'help';
+      }
+
+      _updateDialog(modes, hass) {
+        this._modes_dialog.innerHTML = "";
+        // Fixed overlay order (3 per row): heat_cool, heat, cool first; off always last on its own
+        const MODE_ORDER = ['heat_cool', 'heat', 'cool', 'auto', 'dry', 'fan_only'];
+        const rank = (m) => m === 'off' ? Infinity : (MODE_ORDER.indexOf(m) + 1 || MODE_ORDER.length + 1);
+        modes = [...(modes || [])].sort((a, b) => rank(a) - rank(b));
+        for (const mode of modes) {
+          const d = document.createElement('span');
+          d.innerHTML = `<ha-icon class="modeicon ${mode}" icon="mdi:${ThermostatUI.modeIcon(mode)}"></ha-icon>`;
+          d.addEventListener('click', (e) => this._setMode(e, mode, hass));
+          this._modes_dialog.appendChild(d);
+        }
+      }
+
+      _buildDialog() {
+        this._modes_dialog.className = "dialog modes hide";
+        return this._modes_dialog;
+      }
+
+      _openDialog() {
+        this._modes_dialog.className = "dialog modes";
+      }
+
+      _hideDialog() {
+        this._modes_dialog.className = "dialog modes hide";
+      }
+
+      _setMode(e, mode, hass) {
+        hass.callService('climate', 'set_hvac_mode', {
+          entity_id: this._config.entity,
+          hvac_mode: mode,
+        });
+        this._hideDialog();
+        e.stopPropagation();
       }
 
       _buildCore(diameter) {
@@ -698,7 +809,8 @@
       ticks_inner_radius: 400 / 8,
       offset_degrees: 180 - (360 - 180) / 2,
       control: () => { updateStatus(); console.log('Temperature saved:', thermostat.temperature); },
-      propWin: () => {}
+      propWin: () => {},
+      entity: 'climate.test'
     };
 
     const thermostat = new ThermostatUI(config);
@@ -708,10 +820,43 @@
       ambient_temperature: 21, target_temperature: 22,
       target_temperature_low: null, target_temperature_high: null,
       hvac_state: 'heat', min_value: 10, max_value: 35,
+      hvac_modes: ['off', 'heat', 'cool', 'heat_cool', 'auto', 'fan_only', 'dry'],
       entity: { entity_id: 'climate.test' }
     };
 
-    function updateThermostat() { thermostat.updateState(currentState, {}); updateStatus(); }
+    // Apply a mode the way HA reports it: setpoints that don't apply to the
+    // mode come back as null (e.g. `temperature` is null when off).
+    function applyMode(mode) {
+      currentState.hvac_state = mode;
+      if (mode === 'heat_cool') {
+        currentState.target_temperature_low = 18;
+        currentState.target_temperature_high = 24;
+        currentState.target_temperature = null;
+      } else if (mode === 'off') {
+        currentState.target_temperature_low = null;
+        currentState.target_temperature_high = null;
+        currentState.target_temperature = null;
+      } else {
+        currentState.target_temperature_low = null;
+        currentState.target_temperature_high = null;
+        currentState.target_temperature = 22;
+      }
+      document.getElementById('hvac-mode').value = mode;
+      updateThermostat();
+    }
+
+    // Minimal hass stand-in: the dialog calls set_hvac_mode; simulate HA's
+    // round-trip latency (the dial updates ~0.5s after the overlay closes).
+    const mockHass = {
+      callService(domain, service, data) {
+        console.log('callService', domain, service, data);
+        if (domain === 'climate' && service === 'set_hvac_mode') {
+          setTimeout(() => applyMode(data.hvac_mode), 500);
+        }
+      }
+    };
+
+    function updateThermostat() { thermostat.updateState(currentState, mockHass); updateStatus(); }
     function updateStatus() {
       document.getElementById('status-target').textContent = thermostat.temperature.target?.toFixed(1) || '--';
       document.getElementById('status-low').textContent = thermostat.temperature.low?.toFixed(1) || '--';
@@ -721,21 +866,7 @@
 
     updateThermostat();
 
-    document.getElementById('hvac-mode').addEventListener('change', (e) => {
-      currentState.hvac_state = e.target.value;
-      // Set dual mode values only for heat_cool mode
-      if (e.target.value === 'heat_cool') {
-        currentState.target_temperature_low = 18;
-        currentState.target_temperature_high = 24;
-        currentState.target_temperature = null;
-      } else {
-        currentState.target_temperature_low = null;
-        currentState.target_temperature_high = null;
-        currentState.target_temperature = 22;
-      }
-      thermostat._dual = (e.target.value === 'heat_cool');
-      updateThermostat();
-    });
+    document.getElementById('hvac-mode').addEventListener('change', (e) => applyMode(e.target.value));
     document.getElementById('ambient-temp').addEventListener('input', (e) => {
       currentState.ambient_temperature = parseFloat(e.target.value);
       document.getElementById('ambient-value').textContent = e.target.value;
